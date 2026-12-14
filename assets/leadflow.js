@@ -70,12 +70,16 @@
     'Sherpur','Sirajganj','Sunamganj','Sylhet','Tangail','Thakurgaon'
   ];
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialViewAll = urlParams.get('view') === 'all';
+  const initialStage = urlParams.get('stage');
+
   let state = {
     leads: [],
     superAdmin: null,
     showSuperOverview: Boolean(cfg.openSuperPanelInitially),
-    activeCategory: 'call_again',
-    viewAll: false,
+    activeCategory: initialStage || 'call_again',
+    viewAll: initialViewAll,
     perDayDate: TODAY,
     search: '',
     stageSearch: '',
@@ -89,7 +93,6 @@
     bookTargetId: null
   };
 
-  // Drawer helpers
   function openLeftDrawer() {
     document.getElementById('leftDrawer').classList.remove('hidden');
     document.getElementById('leftDrawerBackdrop').classList.remove('hidden');
@@ -156,6 +159,11 @@
 
   function getCategoryMeta(id) { return getAllCategories().find(c => c.id === id) || MAIN_CATEGORIES[0]; }
 
+  // Only pending calls due today or earlier; never future calls.
+  function isDueTodayOrPastPending(lead) {
+    return Boolean(lead.callDate) && lead.callDate <= TODAY && lead.callStatus === 'pending';
+  }
+
   function initDatalistsAndSelects() {
     document.getElementById('bdDistricts').innerHTML = BD_DISTRICTS.map(d => `<option value="${escapeHtml(d)}"></option>`).join('');
     document.getElementById('categoryInput').innerHTML = getAllCategories().map(c => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join('');
@@ -210,7 +218,7 @@
   }
 
   function renderHeaderCounts() {
-    const activeCount = state.leads.filter(l => l.category !== 'nibe_na').length;
+    const activeCount = state.leads.filter(l => l.category !== 'nibe_na' && isDueTodayOrPastPending(l)).length;
     const nibeNaCount = state.leads.filter(l => l.category === 'nibe_na').length;
 
     document.getElementById('allActiveBadge').textContent = activeCount;
@@ -232,7 +240,7 @@
 
   function renderEmergencyBanner() {
     const banner = document.getElementById('emergencyBanner');
-    const pendingLeads = state.leads.filter(l => l.isEmergency && l.callStatus === 'pending' && l.category !== 'nibe_na');
+    const pendingLeads = state.leads.filter(l => l.isEmergency && l.callStatus === 'pending' && l.category !== 'nibe_na' && l.callDate && l.callDate <= TODAY);
     if (pendingLeads.length === 0) { banner.classList.add('hidden'); return; }
 
     const urgentDatesMap = {};
@@ -279,14 +287,14 @@
   }
 
   function renderKPIs() {
-    const activeLeads = state.leads.filter(l => l.category !== 'nibe_na');
+    const activeLeads = state.leads.filter(l => l.category !== 'nibe_na' && isDueTodayOrPastPending(l));
     const emergencyPending = activeLeads.filter(l => l.isEmergency && l.callStatus === 'pending').length;
     const bookedCount = activeLeads.filter(l => Boolean(l.bookedBy)).length;
     const paidLeads = state.leads.filter(l => l.category === 'paid');
     const paidTotal = paidLeads.reduce((sum, l) => sum + (Number(l.installationCharge) || 0) + (Number(l.monthlyCharge) || 0), 0);
 
     const cards = [
-      { label: 'Active Page Leads', value: activeLeads.length, sub: 'Excluding Nibe Na', icon: 'users', iconBg: 'bg-indigo-50 text-indigo-600' },
+      { label: 'Due Today / Pending', value: activeLeads.length, sub: 'Today + Past pending (excl. Nibe Na)', icon: 'users', iconBg: 'bg-indigo-50 text-indigo-600' },
       { label: 'Emergency Pending', value: emergencyPending, sub: emergencyPending > 0 ? 'Emergency tag active' : 'No emergency pending', icon: 'siren', iconBg: emergencyPending > 0 ? 'bg-rose-100 text-rose-600' : 'bg-emerald-50 text-emerald-600' },
       { label: 'Booked for Call', value: bookedCount, sub: 'Locked by team members', icon: 'lock', iconBg: 'bg-amber-50 text-amber-600' },
       { label: 'Paid Revenue', value: formatCurrency(paidTotal), sub: `${paidLeads.length} paid customers`, icon: 'wallet', iconBg: 'bg-teal-50 text-teal-600' }
@@ -315,10 +323,10 @@
 
       if (cat.id === 'software_training_per_day') {
         const datePendingAll = state.leads.filter(l => l.callDate === state.perDayDate && l.callStatus === 'pending' && l.category !== 'nibe_na').length;
-        count = state.leads.filter(l => l.category === 'software_training_per_day').length;
+        count = state.leads.filter(l => l.category === 'software_training_per_day' && l.callDate === state.perDayDate).length;
         if (datePendingAll > 0) pendingBadge = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-600 text-white">${datePendingAll} baki</span>`;
       } else {
-        count = state.leads.filter(l => l.category === cat.id).length;
+        count = state.leads.filter(l => l.category === cat.id && isDueTodayOrPastPending(l)).length;
       }
 
       return `
@@ -387,9 +395,15 @@
     const list = state.leads.filter(lead => {
       if (state.viewAll) {
         if (lead.category === 'nibe_na') return false;
+        if (!isDueTodayOrPastPending(lead)) return false;
+      } else if (state.activeCategory === 'nibe_na') {
+        if (lead.category !== 'nibe_na') return false;
       } else if (state.activeCategory === 'software_training_per_day') {
         if (lead.category === 'nibe_na' || lead.callDate !== state.perDayDate) return false;
-      } else if (lead.category !== state.activeCategory) return false;
+      } else {
+        if (lead.category !== state.activeCategory) return false;
+        if (!isDueTodayOrPastPending(lead)) return false;
+      }
 
       if (state.districtFilter && lead.district !== state.districtFilter) return false;
       if (state.softwareFilter && lead.softwareId !== state.softwareFilter) return false;
@@ -445,7 +459,7 @@
     const activeCat = getCategoryMeta(state.activeCategory);
 
     let titleText = activeCat.label;
-    if (state.viewAll) titleText = 'All Active Customer Leads';
+    if (state.viewAll) titleText = 'All Active (Today & Past Pending)';
     else if (state.activeCategory === 'software_training_per_day') titleText = `Software Training Per Day — ${formatDisplayDate(state.perDayDate)}`;
 
     document.getElementById('activeStageTitle').textContent = titleText;
@@ -1089,31 +1103,34 @@
       } catch (err) { showToast('Error: ' + err.message); }
     });
 
-    document.getElementById('openAddUserBtn').addEventListener('click', () => {
-      document.getElementById('addUserForm').reset();
-      document.getElementById('addUserModal').classList.remove('hidden');
-    });
-    document.getElementById('closeAddUserBtn').addEventListener('click', () => document.getElementById('addUserModal').classList.add('hidden'));
-    document.getElementById('cancelAddUserBtn').addEventListener('click', () => document.getElementById('addUserModal').classList.add('hidden'));
+    const openAddUserBtn = document.getElementById('openAddUserBtn');
+    if (openAddUserBtn) {
+      openAddUserBtn.addEventListener('click', () => {
+        document.getElementById('addUserForm').reset();
+        document.getElementById('addUserModal').classList.remove('hidden');
+      });
+      document.getElementById('closeAddUserBtn').addEventListener('click', () => document.getElementById('addUserModal').classList.add('hidden'));
+      document.getElementById('cancelAddUserBtn').addEventListener('click', () => document.getElementById('addUserModal').classList.add('hidden'));
 
-    document.getElementById('addUserForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try {
-        const data = await apiCall({
-          action: 'create_user',
-          name: document.getElementById('newUserNameInput').value.trim(),
-          email: document.getElementById('newUserEmailInput').value.trim(),
-          password: document.getElementById('newUserPassInput').value,
-          role: document.getElementById('newUserRoleInput').value
-        });
-        if (data) {
-          state.superAdmin = data.superAdmin;
-          document.getElementById('addUserModal').classList.add('hidden');
-          renderAll();
-          showToast('New user created!');
-        }
-      } catch (err) { showToast('Error: ' + err.message); }
-    });
+      document.getElementById('addUserForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const data = await apiCall({
+            action: 'create_user',
+            name: document.getElementById('newUserNameInput').value.trim(),
+            email: document.getElementById('newUserEmailInput').value.trim(),
+            password: document.getElementById('newUserPassInput').value,
+            role: document.getElementById('newUserRoleInput').value
+          });
+          if (data) {
+            state.superAdmin = data.superAdmin;
+            document.getElementById('addUserModal').classList.add('hidden');
+            renderAll();
+            showToast('New user created!');
+          }
+        } catch (err) { showToast('Error: ' + err.message); }
+      });
+    }
 
     document.getElementById('closeLeadHistoryBtn').addEventListener('click', () => document.getElementById('leadHistoryModal').classList.add('hidden'));
   }

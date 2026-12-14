@@ -214,6 +214,185 @@ $action = $input['action'] ?? '';
 $actorName = $_SESSION['user_name'] ?? 'Team';
 
 try {
+    if ($action === 'get_user_metric_details') {
+        if (!is_super_admin()) {
+            json_out(['ok' => false, 'error' => 'Only Super Admin can view user metric details'], 403);
+        }
+
+        $userId = (int)($input['userId'] ?? 0);
+        $metric = trim($input['metric'] ?? '');
+        if ($userId <= 0) {
+            json_out(['ok' => false, 'error' => 'Valid user ID required'], 400);
+        }
+
+        $userStmt = $pdo->prepare("SELECT id, name FROM users WHERE id = ? LIMIT 1");
+        $userStmt->execute([$userId]);
+        $user = $userStmt->fetch();
+        if (!$user) {
+            json_out(['ok' => false, 'error' => 'User not found'], 404);
+        }
+
+        $leadSelect = "
+            SELECT l.id, l.mobile, l.district, l.software_id, l.category,
+                   l.installation_charge, l.monthly_charge, l.call_date, l.updated_at,
+                   s.school_name
+            FROM leads l
+            LEFT JOIN school_info s ON s.lead_id = l.id
+        ";
+
+        if ($metric === 'paid_schools' || $metric === 'nibe_na') {
+            $category = $metric === 'paid_schools' ? 'paid' : 'nibe_na';
+            $stmt = $pdo->prepare($leadSelect . "
+                WHERE l.category = ?
+                  AND LOWER(TRIM(COALESCE(NULLIF(NULLIF(l.last_updated_by, ''), '0'), l.created_by_name, ''))) = LOWER(TRIM(?))
+                ORDER BY l.updated_at DESC
+            ");
+            $stmt->execute([$category, $user['name']]);
+            json_out(['ok' => true, 'user' => $user, 'metric' => $metric, 'leads' => $stmt->fetchAll()]);
+        }
+
+        if ($metric === 'booked') {
+            $activeStmt = $pdo->prepare($leadSelect . "
+                WHERE l.booked_by_user_id = ?
+                   OR LOWER(TRIM(COALESCE(l.booked_by, ''))) = LOWER(TRIM(?))
+                ORDER BY l.updated_at DESC
+            ");
+            $activeStmt->execute([$userId, $user['name']]);
+
+            $historyStmt = $pdo->prepare("
+                SELECT h.id AS history_id, h.lead_id, h.description, h.actor_role, h.created_at,
+                       l.mobile, l.district, l.software_id, s.school_name
+                FROM lead_history h
+                LEFT JOIN leads l ON l.id = h.lead_id
+                LEFT JOIN school_info s ON s.lead_id = h.lead_id
+                WHERE h.action_type = 'book_call'
+                  AND LOWER(TRIM(h.actor_name)) = LOWER(TRIM(?))
+                ORDER BY h.id DESC
+            ");
+            $historyStmt->execute([$user['name']]);
+
+            json_out([
+                'ok' => true,
+                'user' => $user,
+                'metric' => $metric,
+                'activeBookings' => $activeStmt->fetchAll(),
+                'bookingHistory' => $historyStmt->fetchAll(),
+            ]);
+        }
+
+        if ($metric === 'stage_moves') {
+            $stmt = $pdo->prepare("
+                SELECT h.id AS history_id, h.lead_id, h.description, h.actor_role, h.created_at,
+                       l.mobile, l.district, l.software_id, s.school_name
+                FROM lead_history h
+                LEFT JOIN leads l ON l.id = h.lead_id
+                LEFT JOIN school_info s ON s.lead_id = h.lead_id
+                WHERE h.action_type = 'stage_change'
+                  AND LOWER(TRIM(h.actor_name)) = LOWER(TRIM(?))
+                ORDER BY h.id DESC
+            ");
+            $stmt->execute([$user['name']]);
+            json_out(['ok' => true, 'user' => $user, 'metric' => $metric, 'history' => $stmt->fetchAll()]);
+        }
+
+        json_out(['ok' => false, 'error' => 'Invalid metric'], 400);
+    }
+
+    if ($action === 'delete_lead') {
+        if (!is_super_admin()) {
+            json_out(['ok' => false, 'error' => 'Only Super Admin can delete leads'], 403);
+        }
+        $id = trim($input['id'] ?? '');
+        if ($id === '') {
+            json_out(['ok' => false, 'error' => 'Lead ID required'], 400);
+        }
+        $mobStmt = $pdo->prepare("SELECT mobile FROM leads WHERE id = ? LIMIT 1");
+        $mobStmt->execute([$id]);
+        $mob = $mobStmt->fetchColumn() ?: $id;
+
+        $del = $pdo->prepare("DELETE FROM leads WHERE id = ?");
+        $del->execute([$id]);
+        log_user_activity($pdo, 'delete_lead', "Deleted lead {$mob} ({$id})");
+
+        $out = ['ok' => true, 'leads' => fetch_all_leads($pdo), 'superAdmin' => fetch_super_admin_report($pdo)];
+        json_out($out);
+    }
+
+    if ($action === 'get_users') {
+        if (!is_super_admin()) {
+            json_out(['ok' => false, 'error' => 'Only Super Admin can view users'], 403);
+        }
+        $stmt = $pdo->query("SELECT id, name, email, role, avatar_path, created_at FROM users ORDER BY id ASC");
+        json_out(['ok' => true, 'users' => $stmt->fetchAll()]);
+    }
+
+    if ($action === 'update_user') {
+        if (!is_super_admin()) {
+            json_out(['ok' => false, 'error' => 'Only Super Admin can update users'], 403);
+        }
+        $targetId = (int)($input['id'] ?? 0);
+        $name = trim($input['name'] ?? '');
+        $email = trim($input['email'] ?? '');
+        $role = ($input['role'] ?? 'general_admin') === 'super_admin' ? 'super_admin' : 'general_admin';
+        $password = $input['password'] ?? '';
+
+        if ($targetId <= 0 || $name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            json_out(['ok' => false, 'error' => 'Valid ID, name and email required'], 400);
+        }
+
+        $chk = $pdo->prepare("SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1");
+        $chk->execute([$email, $targetId]);
+        if ($chk->fetch()) {
+            json_out(['ok' => false, 'error' => 'Email already used by another user'], 409);
+        }
+
+        if ($password !== '') {
+            if (strlen($password) < 6) {
+                json_out(['ok' => false, 'error' => 'Password must be at least 6 characters'], 400);
+            }
+            $hash = password_hash($password, PASSWORD_DEFAULT);
+            $upd = $pdo->prepare("UPDATE users SET name = ?, email = ?, role = ?, password_hash = ? WHERE id = ?");
+            $upd->execute([$name, $email, $role, $hash, $targetId]);
+        } else {
+            $upd = $pdo->prepare("UPDATE users SET name = ?, email = ?, role = ? WHERE id = ?");
+            $upd->execute([$name, $email, $role, $targetId]);
+        }
+
+        if ($targetId === (int)$_SESSION['user_id']) {
+            $_SESSION['user_name'] = $name;
+            $_SESSION['user_email'] = $email;
+            $_SESSION['user_role'] = $role;
+        }
+
+        log_user_activity($pdo, 'update_user', "Updated user #{$targetId}: {$name} ({$role})");
+        $uStmt = $pdo->query("SELECT id, name, email, role, avatar_path, created_at FROM users ORDER BY id ASC");
+        json_out(['ok' => true, 'users' => $uStmt->fetchAll()]);
+    }
+
+    if ($action === 'delete_user') {
+        if (!is_super_admin()) {
+            json_out(['ok' => false, 'error' => 'Only Super Admin can delete users'], 403);
+        }
+        $targetId = (int)($input['id'] ?? 0);
+        if ($targetId <= 0) {
+            json_out(['ok' => false, 'error' => 'Invalid user ID'], 400);
+        }
+        if ($targetId === (int)$_SESSION['user_id']) {
+            json_out(['ok' => false, 'error' => 'You cannot delete your own active account'], 400);
+        }
+
+        $nStmt = $pdo->prepare("SELECT name, email FROM users WHERE id = ? LIMIT 1");
+        $nStmt->execute([$targetId]);
+        $uRow = $nStmt->fetch();
+
+        $del = $pdo->prepare("DELETE FROM users WHERE id = ?");
+        $del->execute([$targetId]);
+
+        log_user_activity($pdo, 'delete_user', "Deleted user #{$targetId} (" . ($uRow['name'] ?? '') . ")");
+        $uStmt = $pdo->query("SELECT id, name, email, role, avatar_path, created_at FROM users ORDER BY id ASC");
+        json_out(['ok' => true, 'users' => $uStmt->fetchAll()]);
+    }
+    
     if ($action === 'get_lead_history') {
         $leadId = trim($input['leadId'] ?? '');
         if ($leadId === '') {

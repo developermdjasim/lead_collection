@@ -522,7 +522,7 @@ try {
     if ($action === 'change_stage') {
         $id = trim($input['id'] ?? '');
         $newCat = trim($input['newCategory'] ?? '');
-        $changerName = trim($input['changerName'] ?? $actorName);
+        $changerName = $actorName;
         $callDate = !empty($input['callDate']) ? $input['callDate'] : null;
         $callStatus = isset($input['callStatus']) ? (($input['callStatus'] === 'called') ? 'called' : 'pending') : null;
 

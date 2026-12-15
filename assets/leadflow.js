@@ -776,7 +776,6 @@
 
     document.getElementById('stageChangeSummary').innerHTML =
       `<strong>${escapeHtml(lead.mobile || 'Lead')}</strong>: <span class="text-slate-500">${escapeHtml(getCategoryMeta(lead.category).label)}</span> &rarr; <strong class="text-indigo-700">${escapeHtml(getCategoryMeta(newCat).label)}</strong>`;
-    document.getElementById('changerNameInput').value = CURRENT_USER.name;
 
     const isMaking = newCat === 'software_making';
     document.getElementById('stageSchoolSection').classList.toggle('hidden', !isMaking);
@@ -808,7 +807,6 @@
     }
 
     document.getElementById('stageChangeModal').classList.remove('hidden');
-    document.getElementById('changerNameInput').focus();
   }
 
   function openBookCallModal(leadId) {
@@ -969,8 +967,6 @@
 
   document.getElementById('stageChangeForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const changerName = document.getElementById('changerNameInput').value.trim();
-    if (!changerName) return;
     const item = state.leads.find(l => l.id === state.stageChangeTargetId);
     if (!item) return;
 
@@ -994,7 +990,6 @@
         action: 'change_stage',
         id: item.id,
         newCategory: newCat,
-        changerName,
         callDate: catMeta.autoDays !== null ? getLocalDateStr(catMeta.autoDays) : null,
         callStatus: catMeta.autoDays !== null ? 'pending' : null,
         schoolInfo
@@ -1004,7 +999,7 @@
         state.superAdmin = data.superAdmin || state.superAdmin;
         document.getElementById('stageChangeModal').classList.add('hidden');
         renderAll();
-        showToast(`Moved to ${catMeta.label} by ${changerName}`);
+        showToast(`Moved to ${catMeta.label}`);
       }
     } catch (err) { showToast('Error: ' + err.message); }
   });

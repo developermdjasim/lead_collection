@@ -776,6 +776,9 @@
 
     document.getElementById('stageChangeSummary').innerHTML =
       `<strong>${escapeHtml(lead.mobile || 'Lead')}</strong>: <span class="text-slate-500">${escapeHtml(getCategoryMeta(lead.category).label)}</span> &rarr; <strong class="text-indigo-700">${escapeHtml(getCategoryMeta(newCat).label)}</strong>`;
+    const newCatMeta = getCategoryMeta(newCat);
+    document.getElementById('stageChangeDateInput').value =
+      newCatMeta.autoDays !== null ? getLocalDateStr(newCatMeta.autoDays) : (lead.callDate || TODAY);
 
     const isMaking = newCat === 'software_making';
     document.getElementById('stageSchoolSection').classList.toggle('hidden', !isMaking);
@@ -969,6 +972,8 @@
     e.preventDefault();
     const item = state.leads.find(l => l.id === state.stageChangeTargetId);
     if (!item) return;
+    const callDate = document.getElementById('stageChangeDateInput').value;
+    if (!callDate) { showToast('Call Date দিন!'); return; }
 
     const newCat = state.stageChangeNewCat;
     let schoolInfo = null;
@@ -990,8 +995,8 @@
         action: 'change_stage',
         id: item.id,
         newCategory: newCat,
-        callDate: catMeta.autoDays !== null ? getLocalDateStr(catMeta.autoDays) : null,
-        callStatus: catMeta.autoDays !== null ? 'pending' : null,
+        callDate,
+        callStatus: 'pending',
         schoolInfo
       });
       if (data) {

@@ -150,6 +150,10 @@
 
     <form id="stageChangeForm" class="p-5 space-y-4">
       <div id="stageChangeSummary" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700"></div>
+      <div>
+        <label for="stageChangeDateInput" class="block text-xs font-semibold text-slate-700 mb-1.5">Call Date <span class="text-rose-500">*</span></label>
+        <input id="stageChangeDateInput" type="date" required class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      </div>
 
       <div id="stageSchoolSection" class="hidden rounded-2xl border-2 border-indigo-200 bg-indigo-50/50 p-4 space-y-3">
         <div class="flex items-center gap-2">

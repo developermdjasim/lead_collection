@@ -77,18 +77,25 @@ $showAddLeadBtn = true;
       </section>
     <?php endif; ?>
 
-    <!-- Category Navbar (+ Add Stage ONLY for Super Admin) -->
+<!-- Category Navbar (+ Add Stage ONLY for Super Admin) -->
     <nav aria-label="Lead pipeline stages" class="bg-white rounded-2xl border border-slate-200 shadow-sm px-2.5 py-2">
-      <div class="flex items-center gap-2">
+      <div class="flex items-start sm:items-center gap-2">
         <div id="categoryTabs" class="flex-1 flex flex-wrap items-center gap-1.5"></div>
-        <?php if ($isSuperAdmin): ?>
-          <button id="openAddStageBtn" type="button"
-            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-bold whitespace-nowrap shrink-0 transition"
-            title="Add new category to navbar">
-            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-            <span>Add Stage</span>
-          </button>
-        <?php endif; ?>
+        <div class="flex flex-col items-end gap-1.5 shrink-0">
+          <select id="dateScopeFilter" aria-label="Date scope"
+            class="text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="today" selected>Today</option>
+            <option value="all_day">All Day</option>
+          </select>
+          <?php if ($isSuperAdmin): ?>
+            <button id="openAddStageBtn" type="button"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-bold whitespace-nowrap transition"
+              title="Add new category to navbar">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>Add Stage</span>
+            </button>
+          <?php endif; ?>
+        </div>
       </div>
     </nav>
 
@@ -204,6 +211,6 @@ $showAddLeadBtn = true;
       openSuperPanelInitially: <?= ($isSuperAdmin && !empty($_GET['super_panel'])) ? 'true' : 'false' ?>
     };
   </script>
-  <script src="assets/leadflow.js"></script>
+  <script src="assets/leadflow.js?v=<?= filemtime(__DIR__ . '/assets/leadflow.js') ?>"></script>
 </body>
 </html>

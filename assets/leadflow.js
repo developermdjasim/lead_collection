@@ -80,6 +80,7 @@
     showSuperOverview: Boolean(cfg.openSuperPanelInitially),
     activeCategory: initialStage || 'call_again',
     viewAll: initialViewAll,
+    dateScope: 'today',
     perDayDate: TODAY,
     search: '',
     stageSearch: '',
@@ -218,7 +219,8 @@
   }
 
   function renderHeaderCounts() {
-    const activeCount = state.leads.filter(l => l.category !== 'nibe_na' && isDueTodayOrPastPending(l)).length;
+    const allDay = state.dateScope === 'all_day';
+    const activeCount = state.leads.filter(l => l.category !== 'nibe_na' && (allDay || isDueTodayOrPastPending(l))).length;
     const nibeNaCount = state.leads.filter(l => l.category === 'nibe_na').length;
 
     document.getElementById('allActiveBadge').textContent = activeCount;
@@ -287,7 +289,8 @@
   }
 
   function renderKPIs() {
-    const activeLeads = state.leads.filter(l => l.category !== 'nibe_na' && isDueTodayOrPastPending(l));
+    const allDay = state.dateScope === 'all_day';
+    const activeLeads = state.leads.filter(l => l.category !== 'nibe_na' && (allDay || isDueTodayOrPastPending(l)));
     const emergencyPending = activeLeads.filter(l => l.isEmergency && l.callStatus === 'pending').length;
     const bookedCount = activeLeads.filter(l => Boolean(l.bookedBy)).length;
     const paidLeads = state.leads.filter(l => l.category === 'paid');
@@ -318,22 +321,26 @@
     const container = document.getElementById('categoryTabs');
     container.innerHTML = getNavbarCategories().map(cat => {
       const isActive = !state.viewAll && state.activeCategory === cat.id;
+      const allDay = state.dateScope === 'all_day';
       let count = 0;
       let pendingBadge = '';
+      let countBadge = '';
 
       if (cat.id === 'software_training_per_day') {
-        const datePendingAll = state.leads.filter(l => l.callDate === state.perDayDate && l.callStatus === 'pending' && l.category !== 'nibe_na').length;
-        count = state.leads.filter(l => l.category === 'software_training_per_day' && l.callDate === state.perDayDate).length;
+        const dateMatches = l => allDay || l.callDate === state.perDayDate;
+        const datePendingAll = state.leads.filter(l => dateMatches(l) && l.callStatus === 'pending' && l.category !== 'nibe_na').length;
+        count = state.leads.filter(l => l.category === 'software_training_per_day' && dateMatches(l)).length;
         if (datePendingAll > 0) pendingBadge = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-600 text-white">${datePendingAll} baki</span>`;
       } else {
-        count = state.leads.filter(l => l.category === cat.id && isDueTodayOrPastPending(l)).length;
+        count = state.leads.filter(l => l.category === cat.id && (allDay || isDueTodayOrPastPending(l))).length;
       }
+      countBadge = `<span class="px-1.5 py-0.5 text-[11px] font-bold rounded-full ${isActive ? 'bg-white/80 text-slate-900' : 'bg-white text-slate-600 border border-slate-200'}">${count}</span>`;
 
       return `
         <button type="button" data-cat-id="${cat.id}" class="cat-tab-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-all shrink-0 ${isActive ? cat.activeClass : 'bg-slate-50/70 border-transparent hover:border-slate-200 hover:bg-slate-100 text-slate-700'}">
           <i data-lucide="${cat.icon}" class="w-3.5 h-3.5 shrink-0"></i>
           <span>${escapeHtml(cat.label)}</span>
-          ${pendingBadge || `<span class="px-1.5 py-0.5 text-[11px] font-bold rounded-full ${isActive ? 'bg-white/80 text-slate-900' : 'bg-white text-slate-600 border border-slate-200'}">${count}</span>`}
+          ${allDay ? `${countBadge}${pendingBadge}` : (pendingBadge || countBadge)}
         </button>
       `;
     }).join('');
@@ -392,17 +399,18 @@
   }
 
   function getFilteredLeads() {
+    const allDay = state.dateScope === 'all_day';
     const list = state.leads.filter(lead => {
       if (state.viewAll) {
         if (lead.category === 'nibe_na') return false;
-        if (!isDueTodayOrPastPending(lead)) return false;
+        if (!allDay && !isDueTodayOrPastPending(lead)) return false;
       } else if (state.activeCategory === 'nibe_na') {
         if (lead.category !== 'nibe_na') return false;
       } else if (state.activeCategory === 'software_training_per_day') {
-        if (lead.category === 'nibe_na' || lead.callDate !== state.perDayDate) return false;
+        if (lead.category === 'nibe_na' || (!allDay && lead.callDate !== state.perDayDate)) return false;
       } else {
         if (lead.category !== state.activeCategory) return false;
-        if (!isDueTodayOrPastPending(lead)) return false;
+        if (!allDay && !isDueTodayOrPastPending(lead)) return false;
       }
 
       if (state.districtFilter && lead.district !== state.districtFilter) return false;
@@ -459,7 +467,7 @@
     const activeCat = getCategoryMeta(state.activeCategory);
 
     let titleText = activeCat.label;
-    if (state.viewAll) titleText = 'All Active (Today & Past Pending)';
+    if (state.viewAll) titleText = state.dateScope === 'all_day' ? 'All Active (All Dates)' : 'All Active (Today & Past Pending)';
     else if (state.activeCategory === 'software_training_per_day') titleText = `Software Training Per Day — ${formatDisplayDate(state.perDayDate)}`;
 
     document.getElementById('activeStageTitle').textContent = titleText;
@@ -1027,6 +1035,11 @@
   });
 
   // All Active & Nibe Na (Desktop + Mobile)
+  document.getElementById('dateScopeFilter').addEventListener('change', (event) => {
+    state.dateScope = event.target.value === 'all_day' ? 'all_day' : 'today';
+    renderAll();
+  });
+
   document.getElementById('viewAllBtn').addEventListener('click', () => { state.viewAll = !state.viewAll; renderAll(); });
   document.getElementById('mobileViewAllBtn').addEventListener('click', () => { state.viewAll = !state.viewAll; closeRightDrawer(); renderAll(); });
 
